@@ -221,7 +221,7 @@
   <body>
     <main>
       <h1>✂️ Cortador de videos</h1>
-      <p class="sub">Sube un video, marca el inicio y el fin, y descarga solo ese pedazo. Todo pasa en tu navegador: el video no sale de tu equipo. <span class="mono">v1.3.1</span></p>
+      <p class="sub">Sube un video, marca el inicio y el fin, y descarga solo ese pedazo. Todo pasa en tu navegador: el video no sale de tu equipo. <span class="mono">v1.3.2</span></p>
 
       <!-- Drop -->
       <div class="drop" id="drop" role="button" tabindex="0" aria-label="Elegir un video">
@@ -591,12 +591,12 @@
                   mime = 'video/mp4';
                   if (format === 'crop') {
                     args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3),
-                            '-vf', 'crop=w=min(iw\\,ih*9/16):h=min(ih\\,iw*16/9),scale=1080:1920',
+                            '-vf', 'crop=w=min(iw\\,ih*9/16):h=min(ih\\,iw*16/9),scale=1080:1920,setsar=1',
                             '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
                             '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outName];
                   } else {
                     args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3),
-                            '-filter_complex', '[0:v]split[a][b];[a]scale=1080:1920,boxblur=20:5[bg];[b]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[v]',
+                            '-filter_complex', '[0:v]split[a][b];[a]scale=1080:1920,boxblur=20:5[bg];[b]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]',
                             '-map', '[v]', '-map', '0:a',
                             '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
                             '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outName];
