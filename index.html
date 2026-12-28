@@ -6,9 +6,6 @@
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <title>Cortador de Videos</title>
-<link rel="manifest" href="app.webmanifest">
-<meta name="theme-color" content="#0b0f17">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
       body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
@@ -208,6 +205,10 @@
         margin-top: 14px; background: rgba(232, 54, 93, .12); border: 1px solid var(--accent);
         color: var(--ink); border-radius: 12px; padding: 12px 14px; font-size: .92rem; line-height: 1.45;
       }
+      .err .tech {
+        display: block; margin-top: 8px; font-size: .76rem; color: var(--ink-soft);
+        word-break: break-word; white-space: pre-wrap; line-height: 1.4;
+      }
       .note { color: var(--ink-soft); font-size: .85rem; margin-top: 14px; line-height: 1.5; }
       @media (max-width: 560px) {
         .fields { grid-template-columns: 1fr 1fr; }
@@ -215,11 +216,12 @@
         .clock { margin-left: 0; width: 100%; }
       }
     </style>
-  </head>
+    <link rel="manifest" href="app.webmanifest">
+</head>
   <body>
     <main>
       <h1>✂️ Cortador de videos</h1>
-      <p class="sub">Sube un video, marca el inicio y el fin, y descarga solo ese pedazo. Todo pasa en tu navegador: el video no sale de tu equipo.</p>
+      <p class="sub">Sube un video, marca el inicio y el fin, y descarga solo ese pedazo. Todo pasa en tu navegador: el video no sale de tu equipo. <span class="mono">v1.1.0</span></p>
 
       <!-- Drop -->
       <div class="drop" id="drop" role="button" tabindex="0" aria-label="Elegir un video">
@@ -318,7 +320,8 @@
       </section>
     </main>
 
-    <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.11.0/dist/ffmpeg.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/umd/ffmpeg.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.2/dist/umd/index.js"></script>
     <script>
       (function () {
         'use strict';
@@ -502,20 +505,40 @@
           if (ffmpegReady) return Promise.resolve();
           if (ffmpegLoading) return ffmpegLoading;
           ptext.textContent = 'Cargando el motor de corte (solo la primera vez)…';
-          ffmpeg = FFmpeg.createFFmpeg({
-            log: false,
-            corePath: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core-st@0.11.0/dist/ffmpeg-core.js'
-          });
-          ffmpeg.setProgress(function (p) {
-            var pct = Math.max(0, Math.min(100, Math.round(p.ratio * 100)));
+          ffmpeg = new FFmpegWASM.FFmpeg();
+          ffmpeg.on('progress', function (e) {
+            var ratio = (e && typeof e.progress === 'number') ? e.progress : 0;
+            var pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
             barFill.style.width = pct + '%';
             ptext.textContent = 'Cortando… ' + pct + '%';
           });
-          ffmpegLoading = ffmpeg.load().then(function () { ffmpegReady = true; });
+          ffmpegLoading = FFmpegUtil.toBlobURL(
+            'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.js',
+            'text/javascript'
+          ).then(function (coreURL) {
+            return FFmpegUtil.toBlobURL(
+              'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.wasm',
+              'application/wasm'
+            ).then(function (wasmURL) {
+              return { coreURL: coreURL, wasmURL: wasmURL };
+            });
+          }).then(function (urls) {
+            return ffmpeg.load({ coreURL: urls.coreURL, wasmURL: urls.wasmURL });
+          }).then(function () { ffmpegReady = true; })
+          .catch(function (e) { ffmpegLoading = null; ffmpeg = null; throw e; });
           return ffmpegLoading;
         }
-        function showErr(msg) {
-          errBox.textContent = msg;
+        function showErr(msg, err) {
+          errBox.textContent = '';
+          var main = document.createElement('span');
+          main.textContent = msg;
+          errBox.appendChild(main);
+          if (err) {
+            var tech = document.createElement('small');
+            tech.className = 'tech mono';
+            tech.textContent = (err && err.message) ? err.message : String(err);
+            errBox.appendChild(tech);
+          }
           errBox.classList.remove('hidden');
         }
 
@@ -537,27 +560,31 @@
           var inName = 'input.' + ext;
 
           ensureFFmpeg()
-            .then(function () { return FFmpeg.fetchFile(srcFile); })
+            .then(function () { return FFmpegUtil.fetchFile(srcFile); })
             .then(function (data) {
-              ffmpeg.FS('writeFile', inName, data);
-              var args, outName, mime;
-              if (mode === 'fast') {
-                outName = 'corte.' + ext;
-                mime = srcFile.type || 'video/mp4';
-                args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3), '-c', 'copy', '-avoid_negative_ts', 'make_zero', outName];
-              } else {
-                outName = 'corte.mp4';
-                mime = 'video/mp4';
-                args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3),
-                        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
-                        '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outName];
-              }
-              ptext.textContent = 'Cortando…';
-              return ffmpeg.run.apply(null, args).then(function () { return { outName: outName, mime: mime }; });
+              return ffmpeg.writeFile(inName, data).then(function () {
+                var args, outName, mime;
+                if (mode === 'fast') {
+                  outName = 'corte.' + ext;
+                  mime = srcFile.type || 'video/mp4';
+                  args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3), '-c', 'copy', '-avoid_negative_ts', 'make_zero', outName];
+                } else {
+                  outName = 'corte.mp4';
+                  mime = 'video/mp4';
+                  args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3),
+                          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+                          '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outName];
+                }
+                ptext.textContent = 'Cortando…';
+                return ffmpeg.exec(args).then(function () { return { outName: outName, mime: mime }; });
+              });
             })
             .then(function (r) {
-              var data = ffmpeg.FS('readFile', r.outName);
-              var blob = new Blob([data.buffer], { type: r.mime });
+              return ffmpeg.readFile(r.outName).then(function (data) { return { r: r, data: data }; });
+            })
+            .then(function (res) {
+              var r = res.r, data = res.data;
+              var blob = new Blob([data], { type: r.mime });
               if (outURL) URL.revokeObjectURL(outURL);
               outURL = URL.createObjectURL(blob);
               outVid.src = outURL;
@@ -569,11 +596,11 @@
               resultBox.classList.remove('hidden');
               progressBox.classList.add('hidden');
               resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              try { ffmpeg.FS('unlink', inName); ffmpeg.FS('unlink', r.outName); } catch (e) {}
+              try { ffmpeg.deleteFile(inName); ffmpeg.deleteFile(r.outName); } catch (e) {}
             })
             .catch(function (e) {
               progressBox.classList.add('hidden');
-              showErr('Algo falló al cortar 😕 Puede ser el formato del video o que el navegador se quedó sin memoria. Prueba con el otro modo de corte o con un video más corto.');
+              showErr('Algo falló al cortar 😕 Puede ser el formato del video o que el navegador se quedó sin memoria. Prueba con el otro modo de corte o con un video más corto.', e);
             })
             .then(function () {
               cutBtn.disabled = false;
@@ -587,10 +614,5 @@
         });
       })();
     </script>
-  
-<div style="position:fixed;right:10px;bottom:10px;z-index:9999;background:rgba(10,14,22,.82);color:#e8eef7;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:3px 10px;font:12px/1.5 system-ui,sans-serif;pointer-events:none">v1.0.1</div>
-<script>
-if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(function(){}); }
-</script>
-</body>
+  </body>
 </html>
