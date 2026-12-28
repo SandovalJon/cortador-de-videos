@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Cortador de Videos</title>
+<link rel="manifest" href="app.webmanifest">
+<meta name="theme-color" content="#0b0f17">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+
+      :root {
+        --bg: #f3f3f5;
+        --panel: #ffffff;
+        --panel-2: #e9e9ee;
+        --ink: #17171c;
+        --ink-soft: #5b5b66;
+        --line: #d8d8e0;
+        --accent: #e8365d;
+        --accent-ink: #ffffff;
+        --cyan: #0e9bb5;
+        --track: #cfcfda;
+        --ok: #1d9e6c;
+        --shadow: 0 10px 30px rgba(20, 20, 40, .10);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e0e12;
+          --panel: #17171e;
+          --panel-2: #1f1f28;
+          --ink: #f2f2f5;
+          --ink-soft: #a3a3b0;
+          --line: #2c2c38;
+          --accent: #ff4d6d;
+          --cyan: #2ec4dd;
+          --track: #33333f;
+          --shadow: 0 10px 30px rgba(0, 0, 0, .45);
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font-family: ui-rounded, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+      main { max-width: 880px; margin: 0 auto; padding: 20px 16px 40px; }
+
+      h1 { font-size: clamp(1.5rem, 4.5vw, 2.1rem); margin: 4px 0 4px; letter-spacing: -.02em; }
+      .sub { color: var(--ink-soft); margin: 0 0 20px; font-size: .98rem; }
+
+      /* ---------- Drop zone ---------- */
+      .drop {
+        border: 2px dashed var(--line);
+        border-radius: 18px;
+        background: var(--panel);
+        padding: 38px 20px;
+        text-align: center;
+        cursor: pointer;
+        transition: border-color .15s, background .15s;
+      }
+      .drop:hover, .drop.over { border-color: var(--accent); background: var(--panel-2); }
+      .drop .big { font-size: 1.15rem; font-weight: 700; margin: 10px 0 4px; }
+      .drop .small { color: var(--ink-soft); font-size: .9rem; }
+      .drop svg { width: 44px; height: 44px; stroke: var(--accent); }
+      .drop input { display: none; }
+
+      /* ---------- Editor ---------- */
+      .hidden { display: none !important; }
+      .stage {
+        background: #000;
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: var(--shadow);
+        position: relative;
+      }
+      .stage video { display: block; width: 100%; max-height: 52vh; background: #000; }
+      .filebar {
+        display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: baseline;
+        padding: 12px 2px 0; color: var(--ink-soft); font-size: .88rem;
+      }
+      .filebar b { color: var(--ink); word-break: break-all; }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 18px;
+        margin-top: 16px;
+        box-shadow: var(--shadow);
+      }
+
+      /* transport */
+      .transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .tbtn {
+        border: 1px solid var(--line); background: var(--panel-2); color: var(--ink);
+        border-radius: 999px; padding: 8px 16px; font-size: .92rem; font-weight: 600;
+        cursor: pointer; display: inline-flex; align-items: center; gap: 7px; min-height: 40px;
+      }
+      .tbtn:hover { border-color: var(--accent); }
+      .tbtn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+      .clock { margin-left: auto; font-size: 1rem; }
+      .clock span { color: var(--ink-soft); }
+
+      /* filmstrip + range */
+      .strip {
+        display: flex; gap: 2px; margin: 18px 0 4px; height: 46px;
+        border-radius: 8px; overflow: hidden; background: var(--panel-2);
+      }
+      .strip img { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; opacity: .9; }
+      .strip .wait { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--ink-soft); font-size: .8rem; }
+
+      .range-wrap { position: relative; height: 44px; margin-top: 2px; }
+      .range-track {
+        position: absolute; left: 0; right: 0; top: 50%; height: 10px; transform: translateY(-50%);
+        background: var(--track); border-radius: 99px;
+      }
+      .range-sel {
+        position: absolute; top: 50%; height: 10px; transform: translateY(-50%);
+        background: var(--accent); border-radius: 99px;
+      }
+      .playhead {
+        position: absolute; top: 4px; bottom: 4px; width: 2px; background: var(--ink);
+        opacity: .65; pointer-events: none; border-radius: 2px;
+      }
+      input[type="range"].dual {
+        position: absolute; left: 0; width: 100%; top: 50%; transform: translateY(-50%);
+        -webkit-appearance: none; appearance: none; background: transparent;
+        pointer-events: none; height: 44px; margin: 0;
+      }
+      input[type="range"].dual::-webkit-slider-thumb {
+        -webkit-appearance: none; appearance: none; pointer-events: auto;
+        width: 22px; height: 34px; border-radius: 7px; cursor: ew-resize;
+        border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35);
+      }
+      input[type="range"].dual::-moz-range-thumb {
+        pointer-events: auto; width: 20px; height: 32px; border-radius: 7px; cursor: ew-resize;
+        border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35);
+      }
+      #rStart::-webkit-slider-thumb { background: var(--accent); }
+      #rStart::-moz-range-thumb { background: var(--accent); }
+      #rEnd::-webkit-slider-thumb { background: var(--cyan); }
+      #rEnd::-moz-range-thumb { background: var(--cyan); }
+
+      /* time fields */
+      .fields { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: end; margin-top: 10px; }
+      .field label { display: block; font-size: .78rem; font-weight: 700; letter-spacing: .04em; margin-bottom: 5px; }
+      .field.start label { color: var(--accent); }
+      .field.end label { color: var(--cyan); }
+      .field .row { display: flex; gap: 6px; }
+      .field input {
+        flex: 1; min-width: 0; width: 100%;
+        background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);
+        border-radius: 10px; padding: 9px 10px; font-size: 1rem; min-height: 42px;
+      }
+      .mini {
+        border: 1px solid var(--line); background: var(--panel-2); color: var(--ink);
+        border-radius: 10px; padding: 0 10px; font-size: .8rem; font-weight: 700; cursor: pointer; min-height: 42px;
+        white-space: nowrap;
+      }
+      .mini:hover { border-color: var(--accent); }
+      .durbox { text-align: center; padding-bottom: 4px; }
+      .durbox .d { font-size: 1.25rem; font-weight: 700; }
+      .durbox .t { font-size: .75rem; color: var(--ink-soft); }
+
+      /* mode + cut */
+      .modes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+      .mode {
+        flex: 1 1 200px; text-align: left; border: 1px solid var(--line); background: var(--panel-2);
+        color: var(--ink); border-radius: 14px; padding: 12px 14px; cursor: pointer; min-height: 44px;
+      }
+      .mode b { display: block; font-size: .95rem; margin-bottom: 2px; }
+      .mode span { font-size: .82rem; color: var(--ink-soft); line-height: 1.35; display: block; }
+      .mode.sel { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
+
+      .cutbtn {
+        width: 100%; margin-top: 16px; border: 0; border-radius: 14px; cursor: pointer;
+        background: var(--accent); color: var(--accent-ink);
+        font-size: 1.1rem; font-weight: 800; padding: 16px; min-height: 56px;
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+      }
+      .cutbtn:disabled { opacity: .55; cursor: wait; }
+      .cutbtn svg { width: 22px; height: 22px; }
+
+      .progress { margin-top: 14px; }
+      .bar { height: 12px; background: var(--panel-2); border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
+      .bar i { display: block; height: 100%; width: 0%; background: var(--accent); transition: width .2s; }
+      .ptext { font-size: .85rem; color: var(--ink-soft); margin-top: 6px; min-height: 1.2em; }
+
+      /* result */
+      .result video { width: 100%; border-radius: 14px; background: #000; display: block; }
+      .dl {
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+        margin-top: 14px; background: var(--ok); color: #fff; text-decoration: none;
+        font-weight: 800; font-size: 1.05rem; padding: 15px; border-radius: 14px; min-height: 54px;
+      }
+      .ghost {
+        width: 100%; margin-top: 10px; background: transparent; border: 1px solid var(--line);
+        color: var(--ink); border-radius: 14px; padding: 12px; font-weight: 700; cursor: pointer; min-height: 48px;
+      }
+      .err {
+        margin-top: 14px; background: rgba(232, 54, 93, .12); border: 1px solid var(--accent);
+        color: var(--ink); border-radius: 12px; padding: 12px 14px; font-size: .92rem; line-height: 1.45;
+      }
+      .note { color: var(--ink-soft); font-size: .85rem; margin-top: 14px; line-height: 1.5; }
+      @media (max-width: 560px) {
+        .fields { grid-template-columns: 1fr 1fr; }
+        .durbox { grid-column: 1 / -1; order: 3; }
+        .clock { margin-left: 0; width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>✂️ Cortador de videos</h1>
+      <p class="sub">Sube un video, marca el inicio y el fin, y descarga solo ese pedazo. Todo pasa en tu navegador: el video no sale de tu equipo.</p>
+
+      <!-- Drop -->
+      <div class="drop" id="drop" role="button" tabindex="0" aria-label="Elegir un video">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>
+          <path d="M8.1 7.9 20 19M8.1 16.1 20 5M14.5 12.5 12 10"/>
+        </svg>
+        <p class="big">Toca aquí o suelta tu video</p>
+        <p class="small">MP4, WebM, MOV… el que tengas. Sin límite práctico de tamaño.</p>
+        <input type="file" id="file" accept="video/*" />
+      </div>
+
+      <!-- Editor -->
+      <section id="editor" class="hidden">
+        <div class="stage"><video id="vid" controls playsinline></video></div>
+        <div class="filebar">
+          <b id="fname"></b>
+          <span id="fmeta" class="mono"></span>
+          <span>·</span>
+          <button class="mini" id="changeBtn" type="button">Cambiar video</button>
+        </div>
+
+        <div class="panel">
+          <div class="transport">
+            <button class="tbtn" id="playSel" type="button">▶ Ver selección</button>
+            <button class="tbtn" id="loopBtn" type="button" aria-pressed="false">🔁 Repetir</button>
+            <div class="clock mono"><span>⏱</span> <span id="cur">0:00.0</span> <span>/</span> <span id="tot">0:00.0</span></div>
+          </div>
+
+          <div class="strip" id="strip"><div class="wait">Generando vistas previas…</div></div>
+
+          <div class="range-wrap" id="rangeWrap">
+            <div class="range-track"></div>
+            <div class="range-sel" id="rangeSel"></div>
+            <div class="playhead" id="playhead" style="left:0%"></div>
+            <input type="range" class="dual" id="rStart" min="0" max="1000" value="0" step="1" aria-label="Inicio del corte" />
+            <input type="range" class="dual" id="rEnd" min="0" max="1000" value="1000" step="1" aria-label="Fin del corte" />
+          </div>
+
+          <div class="fields">
+            <div class="field start">
+              <label for="tStart">INICIO</label>
+              <div class="row">
+                <input class="mono" id="tStart" value="0:00.0" inputmode="decimal" />
+                <button class="mini" id="markStart" type="button" title="Usar el momento actual como inicio">⌖ Aquí</button>
+              </div>
+            </div>
+            <div class="durbox">
+              <div class="d mono" id="selDur">0:00.0</div>
+              <div class="t">dura el corte</div>
+            </div>
+            <div class="field end">
+              <label for="tEnd">FIN</label>
+              <div class="row">
+                <input class="mono" id="tEnd" value="0:00.0" inputmode="decimal" />
+                <button class="mini" id="markEnd" type="button" title="Usar el momento actual como fin">⌖ Aquí</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="modes" role="group" aria-label="Modo de corte">
+            <button class="mode sel" id="modeFast" type="button">
+              <b>⚡ Corte rápido</b>
+              <span>Listo en segundos, sin perder calidad. El inicio puede adelantarse un pelín hasta el cuadro clave más cercano.</span>
+            </button>
+            <button class="mode" id="modeExact" type="button">
+              <b>🎯 Corte exacto</b>
+              <span>Cuadro por cuadro donde marcaste. Tarda más porque vuelve a codificar el video.</span>
+            </button>
+          </div>
+
+          <button class="cutbtn" id="cutBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>
+              <path d="M8.1 7.9 20 19M8.1 16.1 20 5"/>
+            </svg>
+            <span id="cutLabel">Cortar video</span>
+          </button>
+
+          <div class="progress hidden" id="progressBox">
+            <div class="bar"><i id="barFill"></i></div>
+            <div class="ptext" id="ptext">Preparando…</div>
+          </div>
+          <div class="err hidden" id="errBox"></div>
+        </div>
+
+        <!-- Result -->
+        <div class="panel result hidden" id="resultBox">
+          <div class="stage"><video id="outVid" controls playsinline></video></div>
+          <a class="dl" id="dlBtn" href="#" download>⬇ Descargar corte</a>
+          <p class="note mono" id="outMeta" style="text-align:center"></p>
+          <button class="ghost" id="againBtn" type="button">Hacer otro corte del mismo video</button>
+        </div>
+
+        <p class="note">Consejo: reproduce el video y pausa justo donde quieres el corte; con «⌖ Aquí» marcas el inicio o el fin en ese momento exacto. También puedes escribir los tiempos a mano (ej. <span class="mono">1:23.5</span>).</p>
+      </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.11.0/dist/ffmpeg.min.js"></script>
+    <script>
+      (function () {
+        'use strict';
+        var $ = function (id) { return document.getElementById(id); };
+        var drop = $('drop'), fileInput = $('file'), editor = $('editor');
+        var vid = $('vid'), strip = $('strip');
+        var rStart = $('rStart'), rEnd = $('rEnd'), rangeSel = $('rangeSel'), playhead = $('playhead');
+        var tStart = $('tStart'), tEnd = $('tEnd'), selDur = $('selDur');
+        var curEl = $('cur'), totEl = $('tot');
+        var cutBtn = $('cutBtn'), cutLabel = $('cutLabel');
+        var progressBox = $('progressBox'), barFill = $('barFill'), ptext = $('ptext'), errBox = $('errBox');
+        var resultBox = $('resultBox'), outVid = $('outVid'), dlBtn = $('dlBtn'), outMeta = $('outMeta');
+
+        var duration = 0, startT = 0, endT = 0, looping = false, mode = 'fast';
+        var srcFile = null, srcURL = null, outURL = null, stripToken = 0;
+
+        /* ---------- time helpers ---------- */
+        function fmt(t) {
+          if (!isFinite(t) || t < 0) t = 0;
+          var m = Math.floor(t / 60), s = t - m * 60;
+          var ss = s < 10 ? '0' + s.toFixed(1) : s.toFixed(1);
+          return m + ':' + ss;
+        }
+        function parseTime(str) {
+          str = String(str || '').trim().replace(',', '.');
+          if (!str) return null;
+          var parts = str.split(':');
+          var v = 0;
+          for (var i = 0; i < parts.length; i++) {
+            var n = parseFloat(parts[i]);
+            if (isNaN(n)) return null;
+            v = v * 60 + n;
+          }
+          return v;
+        }
+        function clampT(t) { return Math.max(0, Math.min(duration || 0, t)); }
+
+        /* ---------- selection state ---------- */
+        function renderSel() {
+          if (!duration) return;
+          var a = (startT / duration) * 100, b = (endT / duration) * 100;
+          rangeSel.style.left = a + '%';
+          rangeSel.style.width = Math.max(0, b - a) + '%';
+          rStart.value = Math.round((startT / duration) * 1000);
+          rEnd.value = Math.round((endT / duration) * 1000);
+          if (document.activeElement !== tStart) tStart.value = fmt(startT);
+          if (document.activeElement !== tEnd) tEnd.value = fmt(endT);
+          selDur.textContent = fmt(Math.max(0, endT - startT));
+        }
+        function setStart(t, seek) {
+          startT = clampT(Math.min(t, endT - 0.05));
+          if (seek) vid.currentTime = startT;
+          renderSel();
+        }
+        function setEnd(t, seek) {
+          endT = clampT(Math.max(t, startT + 0.05));
+          if (seek) vid.currentTime = endT;
+          renderSel();
+        }
+        rStart.addEventListener('input', function () { setStart((rStart.value / 1000) * duration, true); });
+        rEnd.addEventListener('input', function () { setEnd((rEnd.value / 1000) * duration, true); });
+        tStart.addEventListener('change', function () { var v = parseTime(tStart.value); if (v !== null) setStart(v, true); renderSel(); });
+        tEnd.addEventListener('change', function () { var v = parseTime(tEnd.value); if (v !== null) setEnd(v, true); renderSel(); });
+        $('markStart').addEventListener('click', function () { setStart(vid.currentTime, false); });
+        $('markEnd').addEventListener('click', function () { setEnd(vid.currentTime, false); });
+
+        /* ---------- transport ---------- */
+        $('playSel').addEventListener('click', function () {
+          vid.currentTime = startT;
+          vid.play();
+        });
+        $('loopBtn').addEventListener('click', function () {
+          looping = !looping;
+          this.classList.toggle('on', looping);
+          this.setAttribute('aria-pressed', looping);
+        });
+        vid.addEventListener('timeupdate', function () {
+          curEl.textContent = fmt(vid.currentTime);
+          if (duration) playhead.style.left = (vid.currentTime / duration) * 100 + '%';
+          if (!vid.paused && vid.currentTime >= endT - 0.02 && endT < duration) {
+            if (looping) { vid.currentTime = startT; vid.play(); }
+            else vid.pause();
+          }
+        });
+        vid.addEventListener('seeked', function () {
+          curEl.textContent = fmt(vid.currentTime);
+          if (duration) playhead.style.left = (vid.currentTime / duration) * 100 + '%';
+        });
+
+        /* ---------- filmstrip ---------- */
+        function buildStrip() {
+          var token = ++stripToken;
+          strip.innerHTML = '<div class="wait">Generando vistas previas…</div>';
+          var ghost = document.createElement('video');
+          ghost.muted = true; ghost.playsInline = true; ghost.preload = 'auto';
+          ghost.src = srcURL;
+          var frames = 12, done = 0, imgs = [];
+          ghost.addEventListener('loadedmetadata', function () {
+            var w = 96, h = Math.max(24, Math.round(w * (ghost.videoHeight / ghost.videoWidth || 9 / 16)));
+            var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+            var ctx = cv.getContext('2d');
+            function snap(i) {
+              if (token !== stripToken) return;
+              if (i >= frames) {
+                strip.innerHTML = '';
+                imgs.forEach(function (im) { strip.appendChild(im); });
+                ghost.removeAttribute('src'); ghost.load();
+                return;
+              }
+              ghost.currentTime = (i + 0.5) * (ghost.duration / frames);
+              ghost.onseeked = function () {
+                try {
+                  ctx.drawImage(ghost, 0, 0, w, h);
+                  var im = new Image(); im.src = cv.toDataURL('image/jpeg', 0.6); im.alt = '';
+                  imgs.push(im);
+                } catch (e) { /* frame no disponible */ }
+                done++;
+                snap(i + 1);
+              };
+            }
+            snap(0);
+          });
+          ghost.addEventListener('error', function () {
+            if (token === stripToken) strip.innerHTML = '<div class="wait">Sin vistas previas para este formato</div>';
+          });
+        }
+
+        /* ---------- file loading ---------- */
+        function humanSize(b) {
+          if (b < 1024) return b + ' B';
+          if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+          if (b < 1073741824) return (b / 1048576).toFixed(1) + ' MB';
+          return (b / 1073741824).toFixed(2) + ' GB';
+        }
+        function loadFile(f) {
+          if (!f) return;
+          if (srcURL) URL.revokeObjectURL(srcURL);
+          if (outURL) URL.revokeObjectURL(outURL);
+          srcFile = f;
+          srcURL = URL.createObjectURL(f);
+          vid.src = srcURL;
+          $('fname').textContent = f.name;
+          $('fmeta').textContent = humanSize(f.size);
+          drop.classList.add('hidden');
+          editor.classList.remove('hidden');
+          resultBox.classList.add('hidden');
+          errBox.classList.add('hidden');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        vid.addEventListener('loadedmetadata', function () {
+          duration = vid.duration || 0;
+          startT = 0; endT = duration;
+          totEl.textContent = fmt(duration);
+          renderSel();
+          buildStrip();
+        });
+        drop.addEventListener('click', function () { fileInput.click(); });
+        drop.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+        fileInput.addEventListener('change', function () { loadFile(fileInput.files[0]); fileInput.value = ''; });
+        $('changeBtn').addEventListener('click', function () { fileInput.click(); });
+        ['dragenter', 'dragover'].forEach(function (ev) {
+          drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); });
+        });
+        ['dragleave', 'drop'].forEach(function (ev) {
+          drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); });
+        });
+        drop.addEventListener('drop', function (e) {
+          var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (f) loadFile(f);
+        });
+        document.addEventListener('dragover', function (e) { e.preventDefault(); });
+        document.addEventListener('drop', function (e) { e.preventDefault(); });
+
+        /* ---------- mode ---------- */
+        $('modeFast').addEventListener('click', function () { mode = 'fast'; this.classList.add('sel'); $('modeExact').classList.remove('sel'); });
+        $('modeExact').addEventListener('click', function () { mode = 'exact'; this.classList.add('sel'); $('modeFast').classList.remove('sel'); });
+
+        /* ---------- ffmpeg ---------- */
+        var ffmpeg = null, ffmpegReady = false, ffmpegLoading = null;
+        function ensureFFmpeg() {
+          if (ffmpegReady) return Promise.resolve();
+          if (ffmpegLoading) return ffmpegLoading;
+          window.__dbg = function(m){ var d = document.getElementById('dbg'); if (d) d.textContent += m + '\n'; }; __dbg('paso: creando ffmpeg'); ptext.textContent = 'Cargando el motor de corte (solo la primera vez)…';
+          ffmpeg = FFmpeg.createFFmpeg({
+            log: true,
+            corePath: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core-st@0.11.0/dist/ffmpeg-core.js'
+          });
+          ffmpeg.setProgress(function (p) {
+            var pct = Math.max(0, Math.min(100, Math.round(p.ratio * 100)));
+            barFill.style.width = pct + '%';
+            ptext.textContent = 'Cortando… ' + pct + '%';
+          });
+          ffmpegLoading = ffmpeg.load().then(function () { ffmpegReady = true; __dbg('paso: load() OK'); });
+          return ffmpegLoading;
+        }
+        function showErr(msg) {
+          errBox.textContent = msg;
+          errBox.classList.remove('hidden');
+        }
+
+        cutBtn.addEventListener('click', function () {
+          if (!srcFile || !duration) return;
+          var dur = endT - startT;
+          if (dur < 0.1) { showErr('La selección es demasiado corta: marca un inicio y un fin más separados.'); return; }
+          errBox.classList.add('hidden');
+          resultBox.classList.add('hidden');
+          progressBox.classList.remove('hidden');
+          barFill.style.width = '0%';
+          ptext.textContent = 'Preparando…';
+          cutBtn.disabled = true;
+          cutLabel.textContent = 'Cortando…';
+          vid.pause();
+
+          var ext = (srcFile.name.split('.').pop() || 'mp4').toLowerCase();
+          if (!/^[a-z0-9]{2,5}$/.test(ext)) ext = 'mp4';
+          var inName = 'input.' + ext;
+
+          ensureFFmpeg()
+            .then(function () { __dbg('paso: fetchFile...'); return FFmpeg.fetchFile(srcFile); })
+            .then(function (data) {
+              ffmpeg.FS('writeFile', inName, data);
+              var args, outName, mime;
+              if (mode === 'fast') {
+                outName = 'corte.' + ext;
+                mime = srcFile.type || 'video/mp4';
+                args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3), '-c', 'copy', '-avoid_negative_ts', 'make_zero', outName];
+              } else {
+                outName = 'corte.mp4';
+                mime = 'video/mp4';
+                args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3),
+                        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+                        '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outName];
+              }
+              ptext.textContent = 'Cortando…';
+              __dbg('paso: run...'); return ffmpeg.run.apply(null, args).then(function () { return { outName: outName, mime: mime }; });
+            })
+            .then(function (r) {
+              var data = ffmpeg.FS('readFile', r.outName);
+              var blob = new Blob([data.buffer], { type: r.mime });
+              if (outURL) URL.revokeObjectURL(outURL);
+              outURL = URL.createObjectURL(blob);
+              outVid.src = outURL;
+              var base = srcFile.name.replace(/\.[^.]+$/, '') || 'video';
+              var dlName = base + '-corte-' + fmt(startT).replace(':', 'm').replace('.', '_') + 's.' + r.outName.split('.').pop();
+              dlBtn.href = outURL;
+              dlBtn.setAttribute('download', dlName);
+              outMeta.textContent = dlName + ' · ' + humanSize(blob.size) + ' · dura ' + fmt(dur);
+              resultBox.classList.remove('hidden');
+              progressBox.classList.add('hidden');
+              resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              try { ffmpeg.FS('unlink', inName); ffmpeg.FS('unlink', r.outName); } catch (e) {}
+            })
+            .catch(function (e) {
+              progressBox.classList.add('hidden');
+              showErr('ERROR REAL: ' + (e && (e.message || String(e))));
+            })
+            .then(function () {
+              cutBtn.disabled = false;
+              cutLabel.textContent = 'Cortar video';
+            });
+        });
+
+        $('againBtn').addEventListener('click', function () {
+          resultBox.classList.add('hidden');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      })();
+    </script>
+  
+<div style="position:fixed;right:10px;bottom:10px;z-index:9999;background:rgba(10,14,22,.82);color:#e8eef7;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:3px 10px;font:12px/1.5 system-ui,sans-serif;pointer-events:none">v1.0.1</div>
+<script>
+if ("serviceWorker" in navigator) { navigator.serviceWorker.getRegistrations().then(function(rs){ rs.forEach(function(r){ r.unregister(); }); }); }
+</script>
+<pre id="dbg" style="white-space:pre-wrap;background:#111;color:#7f7;padding:10px;font-size:11px;max-height:300px;overflow:auto"></pre>
+</body>
+</html>
