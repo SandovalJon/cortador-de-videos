@@ -221,7 +221,7 @@
   <body>
     <main>
       <h1>✂️ Cortador de videos</h1>
-      <p class="sub">Sube un video, marca el inicio y el fin, y descarga solo ese pedazo. Todo pasa en tu navegador: el video no sale de tu equipo. <span class="mono">v1.2.0</span></p>
+      <p class="sub">Sube un video, marca el inicio y el fin, y descarga solo ese pedazo. Todo pasa en tu navegador: el video no sale de tu equipo. <span class="mono">v1.3.0</span></p>
 
       <!-- Drop -->
       <div class="drop" id="drop" role="button" tabindex="0" aria-label="Elegir un video">
@@ -292,6 +292,23 @@
               <span>Cuadro por cuadro donde marcaste. Tarda más porque vuelve a codificar el video.</span>
             </button>
           </div>
+
+          <div class="lbl" style="margin-top:14px">Formato de salida</div>
+          <div class="modes" role="group" aria-label="Formato de salida">
+            <button class="mode sel" id="fmtOrig" type="button">
+              <b>🖥️ Original</b>
+              <span>El video queda con su tamaño y forma de siempre.</span>
+            </button>
+            <button class="mode" id="fmtCrop" type="button">
+              <b>📱 9:16 recorte</b>
+              <span>Vertical para Reels, Shorts y TikTok. Recorta los lados y llena la pantalla.</span>
+            </button>
+            <button class="mode" id="fmtBlur" type="button">
+              <b>🌫️ 9:16 con fondo</b>
+              <span>Vertical sin recortar nada: el video completo al centro y el fondo borroso a los lados.</span>
+            </button>
+          </div>
+          <p class="hint">El formato 9:16 siempre vuelve a codificar el video, así que tarda como el corte exacto.</p>
 
           <button class="cutbtn" id="cutBtn" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -497,6 +514,11 @@
 
         /* ---------- mode ---------- */
         $('modeFast').addEventListener('click', function () { mode = 'fast'; this.classList.add('sel'); $('modeExact').classList.remove('sel'); });
+        var format = 'orig';
+        function selFmt(id, val) { format = val; ['fmtOrig', 'fmtCrop', 'fmtBlur'].forEach(function (x) { $(x).classList.remove('sel'); }); $(id).classList.add('sel'); }
+        $('fmtOrig').addEventListener('click', function () { selFmt('fmtOrig', 'orig'); });
+        $('fmtCrop').addEventListener('click', function () { selFmt('fmtCrop', 'crop'); });
+        $('fmtBlur').addEventListener('click', function () { selFmt('fmtBlur', 'blur'); });
         $('modeExact').addEventListener('click', function () { mode = 'exact'; this.classList.add('sel'); $('modeFast').classList.remove('sel'); });
 
         /* ---------- ffmpeg ---------- */
@@ -564,7 +586,22 @@
             .then(function (data) {
               return ffmpeg.writeFile(inName, data).then(function () {
                 var args, outName, mime;
-                if (mode === 'fast') {
+                if (format === 'crop' || format === 'blur') {
+                  outName = 'corte.mp4';
+                  mime = 'video/mp4';
+                  if (format === 'crop') {
+                    args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3),
+                            '-vf', 'crop=w=min(iw\\,ih*9/16):h=min(ih\\,iw*16/9),scale=1080:1920',
+                            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+                            '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outName];
+                  } else {
+                    args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3),
+                            '-filter_complex', '[0:v]split[a][b];[a]scale=1080:1920,boxblur=20:5[bg];[b]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[v]',
+                            '-map', '[v]', '-map', '0:a',
+                            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+                            '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outName];
+                  }
+                } else if (mode === 'fast') {
                   outName = 'corte.' + ext;
                   mime = srcFile.type || 'video/mp4';
                   args = ['-ss', startT.toFixed(3), '-i', inName, '-t', dur.toFixed(3), '-c', 'copy', '-avoid_negative_ts', 'make_zero', outName];
@@ -589,7 +626,7 @@
               outURL = URL.createObjectURL(blob);
               outVid.src = outURL;
               var base = srcFile.name.replace(/\.[^.]+$/, '') || 'video';
-              var dlName = base + '-corte-' + fmt(startT).replace(':', 'm').replace('.', '_') + 's.' + r.outName.split('.').pop();
+              var dlName = base + '-corte-' + fmt(startT).replace(':', 'm').replace('.', '_') + 's' + (format !== 'orig' ? '-9x16' : '') + '.' + r.outName.split('.').pop();
               dlBtn.href = outURL;
               dlBtn.setAttribute('download', dlName);
               outMeta.textContent = dlName + ' · ' + humanSize(blob.size) + ' · dura ' + fmt(dur);
